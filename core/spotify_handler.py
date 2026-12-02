@@ -3,16 +3,13 @@ Handler para integración con Spotify
 """
 import spotipy
 from spotipy.oauth2 import SpotifyClientCredentials
-import aiohttp
-import urllib.parse
 import re
 import asyncio
 import logging
 from collections import defaultdict
 
+from core.youtube_handler import search_youtube
 
-YOUTUBE_BASE_URL = 'https://www.youtube.com/'
-YOUTUBE_RESULTS_URL = 'https://www.youtube.com/results?'
 
 # Cache para URLs de YouTube ya convertidas
 youtube_url_cache = defaultdict(str)
@@ -66,31 +63,26 @@ async def get_youtube_url_from_spotify_track(sp, spotify_url: str) -> tuple:
         track_name = track_info['name']
         artist_name = track_info['artists'][0]['name']
         search_query = f"{track_name} {artist_name}"
-        query_string = urllib.parse.urlencode({'search_query': search_query})
 
-        async with aiohttp.ClientSession() as session:
-            async with session.get(YOUTUBE_RESULTS_URL + query_string) as response:
-                content = await response.text()
-                search_results = re.findall(r'/watch\?v=(.{11})', content)
-                if not search_results:
-                    logging.error("No se encontraron resultados en YouTube para la búsqueda.")
-                    return None, None
-                youtube_url = YOUTUBE_BASE_URL + 'watch?v=' + search_results[0]
-                youtube_url_cache[track_info['id']] = youtube_url
-                return youtube_url, track_name
+        youtube_url = await search_youtube(search_query)
+        if not youtube_url:
+            logging.error("No se encontraron resultados en YouTube para la búsqueda.")
+            return None, None
+
+        youtube_url_cache[track_info['id']] = youtube_url
+        return youtube_url, track_name
     except Exception as e:
         logging.error(f"Error fetching YouTube URL from Spotify: {e}")
         return None, None
 
 
-async def _get_youtube_url_from_track_id(sp, track_id: str, session) -> tuple:
+async def _get_youtube_url_from_track_id(sp, track_id: str) -> tuple:
     """
     Función auxiliar para convertir un track ID de Spotify a URL de YouTube
 
     Args:
         sp: Cliente de Spotify
         track_id: ID del track de Spotify
-        session: Sesión de aiohttp
 
     Returns:
         Tupla (youtube_url, track_name, duration_seconds) o (None, None, 0) si falla
@@ -101,17 +93,14 @@ async def _get_youtube_url_from_track_id(sp, track_id: str, session) -> tuple:
         artist_name = track['artists'][0]['name']
         duration_seconds = track.get('duration_ms', 0) // 1000
         search_query = f"{track_name} {artist_name}"
-        query_string = urllib.parse.urlencode({'search_query': search_query})
 
-        async with session.get(YOUTUBE_RESULTS_URL + query_string) as response:
-            content = await response.text()
-            search_results = re.findall(r'/watch\?v=(.{11})', content)
-            if not search_results:
-                logging.error("No se encontraron resultados en YouTube para el track de Spotify.")
-                return None, None, 0
-            youtube_url = YOUTUBE_BASE_URL + 'watch?v=' + search_results[0]
-            youtube_url_cache[track['id']] = youtube_url
-            return youtube_url, track_name, duration_seconds
+        youtube_url = await search_youtube(search_query)
+        if not youtube_url:
+            logging.error("No se encontraron resultados en YouTube para el track de Spotify.")
+            return None, None, 0
+
+        youtube_url_cache[track['id']] = youtube_url
+        return youtube_url, track_name, duration_seconds
     except Exception as e:
         logging.error(f"Error fetching YouTube URL from Spotify track: {e}")
         return None, None, 0
@@ -133,24 +122,23 @@ async def fetch_spotify_playlist_tracks(sp, spotify_url: str) -> list:
         results = sp.playlist_tracks(playlist_id)
         tracks = results['items']
         songs = []
+        tasks = []
 
-        async with aiohttp.ClientSession() as session:
-            tasks = []
-            for item in tracks:
-                track = item['track']
-                if not track:
-                    continue
+        for item in tracks:
+            track = item['track']
+            if not track:
+                continue
 
-                if track['id'] in youtube_url_cache:
-                    youtube_url = youtube_url_cache[track['id']]
-                    track_name = track['name']
-                    duration_seconds = track.get('duration_ms', 0) // 1000
-                    songs.append((youtube_url, track_name, duration_seconds))
-                else:
-                    tasks.append(_get_youtube_url_from_track_id(sp, track['id'], session))
+            if track['id'] in youtube_url_cache:
+                youtube_url = youtube_url_cache[track['id']]
+                track_name = track['name']
+                duration_seconds = track.get('duration_ms', 0) // 1000
+                songs.append((youtube_url, track_name, duration_seconds))
+            else:
+                tasks.append(_get_youtube_url_from_track_id(sp, track['id']))
 
-            results = await asyncio.gather(*tasks)
-            songs.extend([result for result in results if result[0]])
+        results = await asyncio.gather(*tasks)
+        songs.extend([result for result in results if result[0]])
 
         return songs
     except Exception as e:
@@ -292,17 +280,7 @@ async def get_youtube_url_for_track(track_name: str, artist_name: str) -> str:
     """
     try:
         search_query = f"{track_name} {artist_name}"
-        query_string = urllib.parse.urlencode({'search_query': search_query})
-
-        async with aiohttp.ClientSession() as session:
-            async with session.get(YOUTUBE_RESULTS_URL + query_string) as response:
-                content = await response.text()
-                search_results = re.findall(r'/watch\?v=(.{11})', content)
-                if search_results:
-                    return YOUTUBE_BASE_URL + 'watch?v=' + search_results[0]
-
-        return None
-
+        return await search_youtube(search_query)
     except Exception as e:
         logging.error(f"Error buscando en YouTube: {e}")
         return None
