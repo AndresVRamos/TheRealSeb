@@ -33,27 +33,33 @@
     /* Tipografía */
     --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text", "Helvetica Neue", sans-serif;
     --font-mono: 'SF Mono', 'Monaco', 'Menlo', 'Consolas', monospace;
+
+    color-scheme: light;
 }
 
-@media (prefers-color-scheme: dark) {
-    :root {
-        --bg-primary: #000000;
-        --bg-secondary: #1c1c1e;
-        --card-bg: #1c1c1e;
-        --border: rgba(255, 255, 255, 0.12);
-        --text-primary: #f5f5f7;
-        --text-secondary: #98989d;
-        --text-tertiary: #86868b;
-        --accent: #0a84ff;
-        --accent-hover: #409cff;
-        --error: #ff453a;
-        --warning: #ff9f0a;
-        --success: #32d74b;
-        --info: #64d2ff;
-        --divider: rgba(255, 255, 255, 0.12);
-        --shadow-color: rgba(0, 0, 0, 0.4);
-        --blur-bg: rgba(0, 0, 0, 0.5);
-    }
+/*
+ * Modo Oscuro
+ * El tema efectivo lo resuelve common.js (y el script inline de base.html)
+ * en el atributo data-theme según la preferencia: claro, oscuro o auto (sistema).
+ */
+:root[data-theme="dark"] {
+    color-scheme: dark;
+    --bg-primary: #000000;
+    --bg-secondary: #1c1c1e;
+    --card-bg: #1c1c1e;
+    --border: rgba(255, 255, 255, 0.12);
+    --text-primary: #f5f5f7;
+    --text-secondary: #98989d;
+    --text-tertiary: #86868b;
+    --accent: #0a84ff;
+    --accent-hover: #409cff;
+    --error: #ff453a;
+    --warning: #ff9f0a;
+    --success: #32d74b;
+    --info: #64d2ff;
+    --divider: rgba(255, 255, 255, 0.12);
+    --shadow-color: rgba(0, 0, 0, 0.4);
+    --blur-bg: rgba(0, 0, 0, 0.5);
 }
 
 /* Reset & Base */
@@ -195,6 +201,59 @@ html, body {
     gap: 1rem;
     align-items: center;
     flex-wrap: wrap;
+}
+
+/* Selector de Tema (pie del sidebar) */
+.sidebar-footer {
+    margin-top: auto;
+    padding-top: 1rem;
+}
+
+.theme-switch {
+    display: flex;
+    gap: 0.25rem;
+    padding: 0.25rem;
+    background: var(--bg-primary);
+    border: 1px solid var(--divider);
+    border-radius: var(--radius-md);
+}
+
+.theme-option {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 0.125rem;
+    padding: 0.375rem 0.25rem;
+    border: none;
+    border-radius: var(--radius-sm);
+    background: transparent;
+    color: var(--text-secondary);
+    font-family: inherit;
+    font-size: 0.6875rem;
+    font-weight: 500;
+    cursor: pointer;
+    transition: all 0.15s ease;
+}
+
+.theme-option:hover {
+    color: var(--text-primary);
+}
+
+.theme-option.active {
+    background: var(--bg-secondary);
+    color: var(--text-primary);
+    box-shadow: var(--shadow-sm);
+}
+
+.theme-option:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 1px;
+}
+
+.theme-option-icon {
+    font-size: 0.875rem;
+    line-height: 1;
 }
 
 /* Tipografía Compartida */
