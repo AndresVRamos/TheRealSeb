@@ -334,7 +334,8 @@ class MusicCommands(commands.Cog):
                             guild_name=guild.name if guild else None,
                             thumbnail_url=song_data.get('thumbnail'),
                             guild_icon_url=str(guild.icon.url) if guild and guild.icon else None,
-                            requester_avatar_url=requester_avatar
+                            requester_avatar_url=requester_avatar,
+                            is_autoplay=song_data.get('is_autoplay', False)
                         )
                         logging.info(f"Recorded play for {len(listeners)} listeners in guild {guild_id}")
                 except Exception as e:
@@ -487,9 +488,10 @@ class MusicCommands(commands.Cog):
             last_link = self.current_song_url.get(guild_id)
             last_title = self.current_song.get(guild_id)
             last_requester = self.song_data.get(guild_id, {}).get('requester')
+            last_is_autoplay = self.song_data.get(guild_id, {}).get('is_autoplay', False)
             if last_link:
                 logging.info(f"Looping song: {last_title}")
-                await self.play_song(ctx, last_link, last_title, last_requester)
+                await self.play_song(ctx, last_link, last_title, last_requester, is_autoplay=last_is_autoplay)
                 return
 
         if url:

@@ -42,7 +42,8 @@ def record_play(guild_id: int, requester_id: int, requester_name: str,
                 song_title: str, artist: Optional[str], url: Optional[str],
                 duration: Optional[int], listeners: List[Tuple[int, str, str]],
                 guild_name: str = None, thumbnail_url: str = None,
-                guild_icon_url: str = None, requester_avatar_url: str = None):
+                guild_icon_url: str = None, requester_avatar_url: str = None,
+                is_autoplay: bool = False):
     """
     Registra una reproduccion completa.
 
@@ -59,6 +60,7 @@ def record_play(guild_id: int, requester_id: int, requester_name: str,
         thumbnail_url: URL del thumbnail (opcional)
         guild_icon_url: URL del icono del servidor (opcional)
         requester_avatar_url: URL del avatar del requester (opcional)
+        is_autoplay: True si la cancion la puso el autoplay (se excluye del Wrapped)
     """
     try:
         if guild_name is None:
@@ -76,7 +78,8 @@ def record_play(guild_id: int, requester_id: int, requester_name: str,
             listeners=listeners,
             thumbnail_url=thumbnail_url,
             guild_icon_url=guild_icon_url,
-            requester_avatar_url=requester_avatar_url
+            requester_avatar_url=requester_avatar_url,
+            is_autoplay=is_autoplay
         )
     except Exception as e:
         logging.error(f"Error recording play: {e}")

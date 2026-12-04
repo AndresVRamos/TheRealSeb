@@ -62,6 +62,10 @@ if __name__ == "__main__":
         dashboard_thread = threading.Thread(target=start_dashboard, daemon=True)
         dashboard_thread.start()
         logging.info("Dashboard web iniciado en background")
+
+        # Iniciar monitoreo de señal de reinicio (botón "Guardar y Reiniciar" del dashboard)
+        restart_thread = threading.Thread(target=maniac.check_restart_signal, daemon=True)
+        restart_thread.start()
     else:
         logging.warning("Dashboard web no disponible - continuando sin él")
 

@@ -131,6 +131,7 @@ def init_database():
             track_id INTEGER NOT NULL,
             url TEXT,
             played_at TIMESTAMP NOT NULL,
+            is_autoplay INTEGER NOT NULL DEFAULT 0, -- 1 si la puso el autoplay/radio
             -- Columnas calculadas para consultas rápidas
             year INTEGER GENERATED ALWAYS AS (CAST(strftime('%Y', played_at) AS INTEGER)) STORED,
             month INTEGER GENERATED ALWAYS AS (CAST(strftime('%m', played_at) AS INTEGER)) STORED,
@@ -144,6 +145,12 @@ def init_database():
             FOREIGN KEY (track_id) REFERENCES tracks(id)
         )
     ''')
+
+    # Migración: agregar is_autoplay a bases de datos existentes
+    plays_columns = {row['name'] for row in cursor.execute("PRAGMA table_xinfo(plays)").fetchall()}
+    if 'is_autoplay' not in plays_columns:
+        cursor.execute('ALTER TABLE plays ADD COLUMN is_autoplay INTEGER NOT NULL DEFAULT 0')
+        logging.info("Migración: columna is_autoplay agregada a plays")
 
     # Tabla de escuchas - Usuarios que estuvieron presentes durante una reproducción
     cursor.execute('''
@@ -282,6 +289,7 @@ def init_database():
     cursor.execute('CREATE INDEX IF NOT EXISTS idx_plays_date_key ON plays(date_key)')
     cursor.execute('CREATE INDEX IF NOT EXISTS idx_plays_guild_year ON plays(guild_id, year)')
     cursor.execute('CREATE INDEX IF NOT EXISTS idx_plays_requester_guild ON plays(requester_id, guild_id)')
+    cursor.execute('CREATE INDEX IF NOT EXISTS idx_plays_requester_guild_year_manual ON plays(requester_id, guild_id, year) WHERE is_autoplay = 0')
     cursor.execute('CREATE INDEX IF NOT EXISTS idx_plays_hour ON plays(hour)')
     cursor.execute('CREATE INDEX IF NOT EXISTS idx_plays_day_of_week ON plays(day_of_week)')
 
