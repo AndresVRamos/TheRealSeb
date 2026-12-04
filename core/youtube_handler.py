@@ -70,15 +70,28 @@ async def search_youtube(query: str) -> str:
     if SEARCH_SUFFIX:
         query = f"{query} {SEARCH_SUFFIX}"
     logging.info(f"[SEARCH] Buscando en YouTube: '{query}'")
-    query_string = urllib.parse.urlencode({'search_query': query})
-    async with aiohttp.ClientSession() as session:
-        async with session.get(YOUTUBE_RESULTS_URL + query_string) as response:
-            content = await response.text()
-            search_results = re.findall(r'/watch\?v=(.{11})', content)
-            if not search_results:
-                logging.error("No se encontraron resultados en YouTube para la búsqueda.")
-                return None
-            return YOUTUBE_BASE_URL + 'watch?v=' + search_results[0]
+
+    # Usar yt-dlp para buscar (más confiable que scraping directo)
+    ytdl = create_ytdl()
+    loop = asyncio.get_event_loop()
+
+    try:
+        search_query = f"ytsearch1:{query}"
+        data = await loop.run_in_executor(
+            None,
+            lambda: ytdl.extract_info(search_query, download=False, process=False)
+        )
+
+        if data and 'entries' in data:
+            for entry in data['entries']:
+                if entry and entry.get('id'):
+                    return YOUTUBE_BASE_URL + 'watch?v=' + entry['id']
+
+        logging.error("No se encontraron resultados en YouTube para la búsqueda.")
+        return None
+    except Exception as e:
+        logging.error(f"Error en search_youtube: {e}")
+        return None
 
 
 async def search_youtube_multiple(query: str, max_results: int = 5) -> list:
