@@ -21,8 +21,20 @@ from core.config import (
     COMMUTE_COMPANION_THRESHOLD,
     STUDY_BUDDY_MIN_SESSIONS,
     STUDY_BUDDY_AVG_DURATION,
-    HIPSTER_DISCOVERY_DAYS
+    HIPSTER_DISCOVERY_DAYS,
+    WRAPPED_INCLUDE_AUTOPLAY
 )
+
+
+def _autoplay_filter(alias: str = None) -> str:
+    """
+    Condición SQL para excluir reproducciones de autoplay en las consultas del Wrapped.
+    Devuelve cadena vacía si WRAPPED_INCLUDE_AUTOPLAY está activado.
+    """
+    if WRAPPED_INCLUDE_AUTOPLAY:
+        return ''
+    column = f'{alias}.is_autoplay' if alias else 'is_autoplay'
+    return f'{column} = 0 AND '
 
 
 def normalize_string(s: str) -> str:
@@ -246,10 +258,11 @@ def record_play(guild_discord_id: int, guild_name: str,
                    song_title: str, artist: Optional[str], url: Optional[str],
                    duration: Optional[int], listeners: List[Tuple[int, str, str]],
                    thumbnail_url: str = None, guild_icon_url: str = None,
-                   requester_avatar_url: str = None):
+                   requester_avatar_url: str = None, is_autoplay: bool = False):
     """
     Registra un evento de reproducción con todos los datos relacionados.
     Este es el punto de entrada principal para registrar reproducciones en el esquema v2.
+    Las reproducciones de autoplay se guardan marcadas y no cuentan para la racha.
     """
     conn = get_connection()
 
@@ -276,9 +289,9 @@ def record_play(guild_discord_id: int, guild_name: str,
         played_at = datetime.now().strftime('%Y-%m-%d %H:%M:%S')
         cursor = conn.cursor()
         cursor.execute('''
-            INSERT INTO plays (guild_id, requester_id, track_id, url, played_at)
-            VALUES (?, ?, ?, ?, ?)
-        ''', (guild_id, requester_id, track_id, url, played_at))
+            INSERT INTO plays (guild_id, requester_id, track_id, url, played_at, is_autoplay)
+            VALUES (?, ?, ?, ?, ?, ?)
+        ''', (guild_id, requester_id, track_id, url, played_at, 1 if is_autoplay else 0))
         play_id = cursor.lastrowid
 
         # Insertar oyentes
@@ -301,8 +314,9 @@ def record_play(guild_discord_id: int, guild_name: str,
         date_key = played_at[:10]  # 'YYYY-MM-DD'
         _update_daily_stats(requester_id, guild_id, date_key, duration or 0, track_id, artist_id, conn)
 
-        # Actualizar racha
-        update_user_streak(requester_id, guild_id, date_key, conn)
+        # Actualizar racha (el autoplay solo cuenta si WRAPPED_INCLUDE_AUTOPLAY está activado)
+        if not is_autoplay or WRAPPED_INCLUDE_AUTOPLAY:
+            update_user_streak(requester_id, guild_id, date_key, conn)
 
         conn.close()
         logging.debug(f"Reproducción registrada: {song_title} por {artist} para {len(listeners)} oyentes")
@@ -806,7 +820,7 @@ def get_user_yearly_stats(discord_user_id: int, discord_guild_id: int,
         return None
 
     # Estadísticas básicas
-    cursor.execute('''
+    cursor.execute(f'''
         SELECT
             COUNT(*) as total_plays,
             COALESCE(SUM(t.duration_seconds), 0) as total_time,
@@ -816,7 +830,7 @@ def get_user_yearly_stats(discord_user_id: int, discord_guild_id: int,
             MAX(p.played_at) as last_play
         FROM plays p
         JOIN tracks t ON p.track_id = t.id
-        WHERE p.requester_id = ? AND p.guild_id = ? AND p.year = ?
+        WHERE {_autoplay_filter('p')}p.requester_id = ? AND p.guild_id = ? AND p.year = ?
     ''', (user_id, guild_id, year))
 
     basic_row = cursor.fetchone()
@@ -826,12 +840,12 @@ def get_user_yearly_stats(discord_user_id: int, discord_guild_id: int,
         return None
 
     # Top 5 canciones
-    cursor.execute('''
+    cursor.execute(f'''
         SELECT t.title, a.name as artist, COUNT(*) as play_count, t.thumbnail_url
         FROM plays p
         JOIN tracks t ON p.track_id = t.id
         LEFT JOIN artists a ON t.artist_id = a.id
-        WHERE p.requester_id = ? AND p.guild_id = ? AND p.year = ?
+        WHERE {_autoplay_filter('p')}p.requester_id = ? AND p.guild_id = ? AND p.year = ?
         GROUP BY t.id
         ORDER BY play_count DESC
         LIMIT 5
@@ -839,12 +853,12 @@ def get_user_yearly_stats(discord_user_id: int, discord_guild_id: int,
     top_tracks = [dict(row) for row in cursor.fetchall()]
 
     # Top 5 artistas
-    cursor.execute('''
+    cursor.execute(f'''
         SELECT a.name, COUNT(*) as play_count, COALESCE(SUM(t.duration_seconds), 0) as total_time
         FROM plays p
         JOIN tracks t ON p.track_id = t.id
         JOIN artists a ON t.artist_id = a.id
-        WHERE p.requester_id = ? AND p.guild_id = ? AND p.year = ?
+        WHERE {_autoplay_filter('p')}p.requester_id = ? AND p.guild_id = ? AND p.year = ?
         GROUP BY a.id
         ORDER BY play_count DESC
         LIMIT 5
@@ -852,10 +866,10 @@ def get_user_yearly_stats(discord_user_id: int, discord_guild_id: int,
     top_artists = [dict(row) for row in cursor.fetchall()]
 
     # Hora favorita
-    cursor.execute('''
+    cursor.execute(f'''
         SELECT hour, COUNT(*) as count
         FROM plays
-        WHERE requester_id = ? AND guild_id = ? AND year = ?
+        WHERE {_autoplay_filter()}requester_id = ? AND guild_id = ? AND year = ?
         GROUP BY hour
         ORDER BY count DESC
         LIMIT 1
@@ -865,10 +879,10 @@ def get_user_yearly_stats(discord_user_id: int, discord_guild_id: int,
     favorite_hour_plays = hour_row['count'] if hour_row else 0
 
     # Día favorito de la semana
-    cursor.execute('''
+    cursor.execute(f'''
         SELECT day_of_week, COUNT(*) as count
         FROM plays
-        WHERE requester_id = ? AND guild_id = ? AND year = ?
+        WHERE {_autoplay_filter()}requester_id = ? AND guild_id = ? AND year = ?
         GROUP BY day_of_week
         ORDER BY count DESC
         LIMIT 1
@@ -877,12 +891,12 @@ def get_user_yearly_stats(discord_user_id: int, discord_guild_id: int,
     favorite_day = day_row['day_of_week'] if day_row else None
 
     # Primera canción del año
-    cursor.execute('''
+    cursor.execute(f'''
         SELECT t.title, a.name as artist, p.played_at
         FROM plays p
         JOIN tracks t ON p.track_id = t.id
         LEFT JOIN artists a ON t.artist_id = a.id
-        WHERE p.requester_id = ? AND p.guild_id = ? AND p.year = ?
+        WHERE {_autoplay_filter('p')}p.requester_id = ? AND p.guild_id = ? AND p.year = ?
         ORDER BY p.played_at ASC
         LIMIT 1
     ''', (user_id, guild_id, year))
@@ -950,7 +964,7 @@ def get_user_listening_hours(discord_user_id: int, discord_guild_id: int,
     cursor.execute(f'''
         SELECT hour, COUNT(*) as count
         FROM plays
-        WHERE requester_id = ? AND guild_id = ? {year_filter}
+        WHERE {_autoplay_filter()}requester_id = ? AND guild_id = ? {year_filter}
         GROUP BY hour
         ORDER BY hour
     ''', params)
@@ -982,7 +996,7 @@ def get_user_listening_days(discord_user_id: int, discord_guild_id: int,
     cursor.execute(f'''
         SELECT day_of_week, COUNT(*) as count
         FROM plays
-        WHERE requester_id = ? AND guild_id = ? {year_filter}
+        WHERE {_autoplay_filter()}requester_id = ? AND guild_id = ? {year_filter}
         GROUP BY day_of_week
         ORDER BY day_of_week
     ''', params)
@@ -1161,7 +1175,7 @@ def get_user_monthly_breakdown(discord_user_id: int, discord_guild_id: int,
 
     for month in range(1, 13):
         # Stats básicas del mes
-        cursor.execute('''
+        cursor.execute(f'''
             SELECT
                 COUNT(*) as plays_count,
                 COALESCE(SUM(t.duration_seconds), 0) as time_seconds,
@@ -1169,7 +1183,7 @@ def get_user_monthly_breakdown(discord_user_id: int, discord_guild_id: int,
                 COUNT(DISTINCT t.artist_id) as unique_artists
             FROM plays p
             JOIN tracks t ON p.track_id = t.id
-            WHERE p.requester_id = ? AND p.guild_id = ? AND p.year = ? AND p.month = ?
+            WHERE {_autoplay_filter('p')}p.requester_id = ? AND p.guild_id = ? AND p.year = ? AND p.month = ?
         ''', (user_id, guild_id, year, month))
 
         basic_stats = cursor.fetchone()
@@ -1178,12 +1192,12 @@ def get_user_monthly_breakdown(discord_user_id: int, discord_guild_id: int,
             continue  # Saltar meses sin actividad
 
         # Top canción del mes
-        cursor.execute('''
+        cursor.execute(f'''
             SELECT t.title, a.name as artist, COUNT(*) as play_count
             FROM plays p
             JOIN tracks t ON p.track_id = t.id
             LEFT JOIN artists a ON t.artist_id = a.id
-            WHERE p.requester_id = ? AND p.guild_id = ? AND p.year = ? AND p.month = ?
+            WHERE {_autoplay_filter('p')}p.requester_id = ? AND p.guild_id = ? AND p.year = ? AND p.month = ?
             GROUP BY p.track_id
             ORDER BY play_count DESC
             LIMIT 1
@@ -1197,12 +1211,12 @@ def get_user_monthly_breakdown(discord_user_id: int, discord_guild_id: int,
         } if top_track_row else None
 
         # Top artista del mes
-        cursor.execute('''
+        cursor.execute(f'''
             SELECT a.name, COUNT(*) as play_count
             FROM plays p
             JOIN tracks t ON p.track_id = t.id
             LEFT JOIN artists a ON t.artist_id = a.id
-            WHERE p.requester_id = ? AND p.guild_id = ? AND p.year = ? AND p.month = ?
+            WHERE {_autoplay_filter('p')}p.requester_id = ? AND p.guild_id = ? AND p.year = ? AND p.month = ?
             GROUP BY t.artist_id
             ORDER BY play_count DESC
             LIMIT 1
@@ -1215,16 +1229,16 @@ def get_user_monthly_breakdown(discord_user_id: int, discord_guild_id: int,
         } if top_artist_row else None
 
         # Artistas nuevos este mes (primera vez escuchados)
-        cursor.execute('''
+        cursor.execute(f'''
             SELECT COUNT(DISTINCT t.artist_id) as new_artists
             FROM plays p
             JOIN tracks t ON p.track_id = t.id
-            WHERE p.requester_id = ? AND p.guild_id = ? AND p.year = ? AND p.month = ?
+            WHERE {_autoplay_filter('p')}p.requester_id = ? AND p.guild_id = ? AND p.year = ? AND p.month = ?
             AND t.artist_id NOT IN (
                 SELECT DISTINCT t2.artist_id
                 FROM plays p2
                 JOIN tracks t2 ON p2.track_id = t2.id
-                WHERE p2.requester_id = ? AND p2.guild_id = ?
+                WHERE {_autoplay_filter('p2')}p2.requester_id = ? AND p2.guild_id = ?
                 AND (p2.year < ? OR (p2.year = ? AND p2.month < ?))
             )
         ''', (user_id, guild_id, year, month, user_id, guild_id, year, year, month))
@@ -1232,10 +1246,10 @@ def get_user_monthly_breakdown(discord_user_id: int, discord_guild_id: int,
         new_artists_row = cursor.fetchone()
 
         # Día más activo del mes (para detectar maratones)
-        cursor.execute('''
+        cursor.execute(f'''
             SELECT COUNT(*) as day_plays
             FROM plays p
-            WHERE p.requester_id = ? AND p.guild_id = ? AND p.year = ? AND p.month = ?
+            WHERE {_autoplay_filter('p')}p.requester_id = ? AND p.guild_id = ? AND p.year = ? AND p.month = ?
             GROUP BY p.day
             ORDER BY day_plays DESC
             LIMIT 1
@@ -1280,7 +1294,7 @@ def get_server_rankings(discord_guild_id: int, year: int) -> List[Dict[str, Any]
         conn.close()
         return []
 
-    cursor.execute('''
+    cursor.execute(f'''
         SELECT
             u.discord_id as user_discord_id,
             u.username,
@@ -1290,7 +1304,7 @@ def get_server_rankings(discord_guild_id: int, year: int) -> List[Dict[str, Any]
         FROM plays p
         JOIN users u ON p.requester_id = u.id
         JOIN tracks t ON p.track_id = t.id
-        WHERE p.guild_id = ? AND p.year = ?
+        WHERE {_autoplay_filter('p')}p.guild_id = ? AND p.year = ?
         GROUP BY p.requester_id
         ORDER BY total_time_seconds DESC
     ''', (guild_id, year))
@@ -1397,7 +1411,7 @@ def get_unique_songs_for_user(discord_user_id: int, discord_guild_id: int,
         return []
 
     # Canciones que solo este usuario reprodujo
-    cursor.execute('''
+    cursor.execute(f'''
         SELECT
             t.title as track_title,
             a.name as artist_name,
@@ -1406,11 +1420,11 @@ def get_unique_songs_for_user(discord_user_id: int, discord_guild_id: int,
         FROM plays p
         JOIN tracks t ON p.track_id = t.id
         LEFT JOIN artists a ON t.artist_id = a.id
-        WHERE p.requester_id = ? AND p.guild_id = ? AND p.year = ?
+        WHERE {_autoplay_filter('p')}p.requester_id = ? AND p.guild_id = ? AND p.year = ?
         AND p.track_id NOT IN (
             SELECT DISTINCT track_id
             FROM plays
-            WHERE guild_id = ? AND year = ? AND requester_id != ?
+            WHERE {_autoplay_filter()}guild_id = ? AND year = ? AND requester_id != ?
         )
         GROUP BY p.track_id
         ORDER BY play_count DESC
@@ -1451,14 +1465,14 @@ def get_user_records(discord_user_id: int, discord_guild_id: int,
         return {}
 
     # Día más activo
-    cursor.execute('''
+    cursor.execute(f'''
         SELECT
             date_key as date,
             COUNT(*) as plays_count,
             COALESCE(SUM(t.duration_seconds), 0) as time_seconds
         FROM plays p
         JOIN tracks t ON p.track_id = t.id
-        WHERE p.requester_id = ? AND p.guild_id = ? AND p.year = ?
+        WHERE {_autoplay_filter('p')}p.requester_id = ? AND p.guild_id = ? AND p.year = ?
         GROUP BY date_key
         ORDER BY plays_count DESC
         LIMIT 1
@@ -1467,12 +1481,12 @@ def get_user_records(discord_user_id: int, discord_guild_id: int,
     busiest_day = cursor.fetchone()
 
     # Canción más larga escuchada
-    cursor.execute('''
+    cursor.execute(f'''
         SELECT DISTINCT t.title, a.name as artist, t.duration_seconds as duration
         FROM plays p
         JOIN tracks t ON p.track_id = t.id
         LEFT JOIN artists a ON t.artist_id = a.id
-        WHERE p.requester_id = ? AND p.guild_id = ? AND p.year = ?
+        WHERE {_autoplay_filter('p')}p.requester_id = ? AND p.guild_id = ? AND p.year = ?
         ORDER BY t.duration_seconds DESC
         LIMIT 1
     ''', (user_id, guild_id, year))
@@ -1480,12 +1494,12 @@ def get_user_records(discord_user_id: int, discord_guild_id: int,
     longest_track = cursor.fetchone()
 
     # Canción más corta escuchada
-    cursor.execute('''
+    cursor.execute(f'''
         SELECT DISTINCT t.title, a.name as artist, t.duration_seconds as duration
         FROM plays p
         JOIN tracks t ON p.track_id = t.id
         LEFT JOIN artists a ON t.artist_id = a.id
-        WHERE p.requester_id = ? AND p.guild_id = ? AND p.year = ? AND t.duration_seconds > 0
+        WHERE {_autoplay_filter('p')}p.requester_id = ? AND p.guild_id = ? AND p.year = ? AND t.duration_seconds > 0
         ORDER BY t.duration_seconds ASC
         LIMIT 1
     ''', (user_id, guild_id, year))
@@ -1493,7 +1507,7 @@ def get_user_records(discord_user_id: int, discord_guild_id: int,
     shortest_track = cursor.fetchone()
 
     # Canción más reproducida en un solo día
-    cursor.execute('''
+    cursor.execute(f'''
         SELECT
             t.title as track_title,
             a.name as artist,
@@ -1502,7 +1516,7 @@ def get_user_records(discord_user_id: int, discord_guild_id: int,
         FROM plays p
         JOIN tracks t ON p.track_id = t.id
         LEFT JOIN artists a ON t.artist_id = a.id
-        WHERE p.requester_id = ? AND p.guild_id = ? AND p.year = ?
+        WHERE {_autoplay_filter('p')}p.requester_id = ? AND p.guild_id = ? AND p.year = ?
         GROUP BY p.track_id, p.date_key
         ORDER BY count DESC
         LIMIT 1
@@ -1555,10 +1569,10 @@ def get_listening_activity_heatmap(discord_user_id: int, discord_guild_id: int,
         conn.close()
         return {}
 
-    cursor.execute('''
+    cursor.execute(f'''
         SELECT day_of_week, hour, COUNT(*) as play_count
         FROM plays
-        WHERE requester_id = ? AND guild_id = ? AND year = ?
+        WHERE {_autoplay_filter()}requester_id = ? AND guild_id = ? AND year = ?
         GROUP BY day_of_week, hour
         ORDER BY day_of_week, hour
     ''', (user_id, guild_id, year))
@@ -1598,7 +1612,7 @@ def get_artist_discovery_timeline(discord_user_id: int, discord_guild_id: int,
         conn.close()
         return []
 
-    cursor.execute('''
+    cursor.execute(f'''
         SELECT
             a.name as artist_name,
             MIN(p.date_key) as discovered_date,
@@ -1607,7 +1621,7 @@ def get_artist_discovery_timeline(discord_user_id: int, discord_guild_id: int,
         FROM plays p
         JOIN tracks t ON p.track_id = t.id
         LEFT JOIN artists a ON t.artist_id = a.id
-        WHERE p.requester_id = ? AND p.guild_id = ? AND p.year = ?
+        WHERE {_autoplay_filter('p')}p.requester_id = ? AND p.guild_id = ? AND p.year = ?
         GROUP BY t.artist_id
         HAVING MIN(p.date_key) IS NOT NULL
         ORDER BY discovered_date
@@ -1649,14 +1663,14 @@ def get_user_listening_evolution(discord_user_id: int, discord_guild_id: int,
 
     evolution = []
     for month in range(1, 13):
-        cursor.execute('''
+        cursor.execute(f'''
             SELECT
                 COUNT(*) as total_plays,
                 COALESCE(SUM(t.duration_seconds), 0) / 3600.0 as total_hours,
                 COUNT(DISTINCT t.artist_id) as unique_artists
             FROM plays p
             JOIN tracks t ON p.track_id = t.id
-            WHERE p.requester_id = ? AND p.guild_id = ? AND p.year = ? AND p.month = ?
+            WHERE {_autoplay_filter('p')}p.requester_id = ? AND p.guild_id = ? AND p.year = ? AND p.month = ?
         ''', (user_id, guild_id, year, month))
 
         row = cursor.fetchone()
@@ -1693,12 +1707,12 @@ def get_top_artist_growth(discord_user_id: int, discord_guild_id: int,
         return {}
 
     # Top artista del año actual
-    cursor.execute('''
+    cursor.execute(f'''
         SELECT a.name as artist_name, COUNT(*) as play_count
         FROM plays p
         JOIN tracks t ON p.track_id = t.id
         LEFT JOIN artists a ON t.artist_id = a.id
-        WHERE p.requester_id = ? AND p.guild_id = ? AND p.year = ?
+        WHERE {_autoplay_filter('p')}p.requester_id = ? AND p.guild_id = ? AND p.year = ?
         GROUP BY t.artist_id
         ORDER BY play_count DESC
         LIMIT 1
@@ -1713,12 +1727,12 @@ def get_top_artist_growth(discord_user_id: int, discord_guild_id: int,
     current_plays = current_top['play_count']
 
     # Plays del mismo artista en el año anterior
-    cursor.execute('''
+    cursor.execute(f'''
         SELECT COUNT(*) as play_count
         FROM plays p
         JOIN tracks t ON p.track_id = t.id
         LEFT JOIN artists a ON t.artist_id = a.id
-        WHERE p.requester_id = ? AND p.guild_id = ? AND p.year = ? AND a.name = ?
+        WHERE {_autoplay_filter('p')}p.requester_id = ? AND p.guild_id = ? AND p.year = ? AND a.name = ?
     ''', (user_id, guild_id, previous_year, artist_name))
 
     previous_row = cursor.fetchone()
@@ -1760,10 +1774,10 @@ def get_favorite_changes(discord_user_id: int, discord_guild_id: int,
     # Obtener top canción por mes
     top_tracks_by_month = []
     for month in range(1, 13):
-        cursor.execute('''
+        cursor.execute(f'''
             SELECT p.track_id
             FROM plays p
-            WHERE p.requester_id = ? AND p.guild_id = ? AND p.year = ? AND p.month = ?
+            WHERE {_autoplay_filter('p')}p.requester_id = ? AND p.guild_id = ? AND p.year = ? AND p.month = ?
             GROUP BY p.track_id
             ORDER BY COUNT(*) DESC
             LIMIT 1
@@ -1813,41 +1827,41 @@ def get_listening_patterns(discord_user_id: int, discord_guild_id: int,
         }
 
     # Weekend plays (sábado=6, domingo=0)
-    cursor.execute('''
+    cursor.execute(f'''
         SELECT COUNT(*) as count
         FROM plays
-        WHERE requester_id = ? AND guild_id = ? AND year = ?
+        WHERE {_autoplay_filter()}requester_id = ? AND guild_id = ? AND year = ?
         AND (day_of_week = 0 OR day_of_week = 6)
     ''', (user_id, guild_id, year))
 
     weekend_plays = cursor.fetchone()['count']
 
     # Weekday plays (lun-vie = 1-5)
-    cursor.execute('''
+    cursor.execute(f'''
         SELECT COUNT(*) as count
         FROM plays
-        WHERE requester_id = ? AND guild_id = ? AND year = ?
+        WHERE {_autoplay_filter()}requester_id = ? AND guild_id = ? AND year = ?
         AND day_of_week BETWEEN 1 AND 5
     ''', (user_id, guild_id, year))
 
     weekday_plays = cursor.fetchone()['count']
 
     # Commute hours (7-9AM y 5-7PM = 7, 8, 17, 18)
-    cursor.execute('''
+    cursor.execute(f'''
         SELECT COUNT(*) as count
         FROM plays
-        WHERE requester_id = ? AND guild_id = ? AND year = ?
+        WHERE {_autoplay_filter()}requester_id = ? AND guild_id = ? AND year = ?
         AND hour IN (7, 8, 17, 18)
     ''', (user_id, guild_id, year))
 
     commute_plays = cursor.fetchone()['count']
 
     # Study sessions y avg duration (simplificado - contar sesiones por día)
-    cursor.execute('''
+    cursor.execute(f'''
         SELECT date_key, COUNT(*) as plays, SUM(t.duration_seconds) as total_duration
         FROM plays p
         JOIN tracks t ON p.track_id = t.id
-        WHERE p.requester_id = ? AND p.guild_id = ? AND p.year = ?
+        WHERE {_autoplay_filter('p')}p.requester_id = ? AND p.guild_id = ? AND p.year = ?
         GROUP BY date_key
     ''', (user_id, guild_id, year))
 

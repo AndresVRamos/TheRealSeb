@@ -200,7 +200,8 @@ def check_restart_signal():
     import time
     import subprocess
 
-    RESTART_SIGNAL_FILE = os.path.join("data", ".restart_signal")
+    # Ruta absoluta: el dashboard escribe la señal en <proyecto>/data sin importar el cwd
+    RESTART_SIGNAL_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "data", ".restart_signal")
 
     while True:
         try:

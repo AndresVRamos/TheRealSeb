@@ -79,6 +79,10 @@ HISTORY_LIMIT = 10
 # Por defecto está desactivado. Cambiar a True para habilitar.
 WRAPPED_ENABLED = False
 
+# Contar en el Wrapped (y en las rachas) las canciones que puso el autoplay/radio.
+# False = solo cuentan las canciones pedidas por los usuarios.
+WRAPPED_INCLUDE_AUTOPLAY = False  # True = el Wrapped también cuenta las canciones del autoplay
+
 # Año mínimo para estadísticas Wrapped
 WRAPPED_MIN_YEAR = 2020
 
