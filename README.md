@@ -189,7 +189,7 @@ El bot incluye un dashboard web para monitoreo en tiempo real con diseño Apple-
 - 📝 Logs en tiempo real con Server-Sent Events (SSE)
 - 🔍 Filtros por nivel (ERROR, WARNING, INFO, DEBUG)
 - 📊 Estadísticas: total de líneas, errores, warnings
-- 🎨 Diseño glassmorphism con modo oscuro/claro automático
+- 🎨 Diseño glassmorphism con selector de tema (claro, oscuro o automático según el sistema)
 - 📱 Responsive (desktop y móvil)
 
 **Acceso:**

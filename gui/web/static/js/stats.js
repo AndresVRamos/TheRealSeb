@@ -1135,9 +1135,10 @@ document.addEventListener('DOMContentLoaded', () => {
         }
     });
 
-    // Detectar cambio de tema del sistema
-    window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => {
-        // Recargar graficos para actualizar colores
+    // Detectar cambio de tema (selector del sidebar o sistema en modo auto)
+    document.addEventListener('themechange', () => {
+        // Actualizar color por defecto y recargar graficos con los nuevos colores
+        Chart.defaults.color = getThemeColors().textSecondary;
         loadAllCharts();
     });
 });

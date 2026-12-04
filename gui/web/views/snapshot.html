@@ -4,6 +4,11 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Estadisticas - Snapshot</title>
+    <!-- El snapshot es un archivo independiente: sigue el tema del sistema -->
+    <script>
+        document.documentElement.setAttribute('data-theme',
+            window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
+    </script>
     <style>
 {{ css | safe }}
 

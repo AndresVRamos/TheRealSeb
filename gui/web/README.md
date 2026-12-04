@@ -49,7 +49,7 @@ python gui/web/dashboard.py
 - **Filtros por nivel**: ERROR, WARNING, INFO, DEBUG
 - **Auto-scroll**: Opción para seguir automáticamente nuevos logs
 - **Estadísticas**: Total de líneas, errores, warnings, tamaño del archivo
-- **Diseño Apple-style**: Glassmorphism, dark/light mode automático
+- **Diseño Apple-style**: Glassmorphism, selector de tema claro/oscuro/auto en el menú lateral
 - **Responsive**: Optimizado para desktop y móvil
 
 ## Arquitectura

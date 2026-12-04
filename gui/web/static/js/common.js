@@ -146,12 +146,100 @@ async function copyToClipboard(text) {
     }
 }
 
+// ============================================
+// TEMA (claro / oscuro / auto)
+// ============================================
+
+const THEME_STORAGE_KEY = 'dashboard-theme';
+const THEME_OPTIONS = ['light', 'dark', 'auto'];
+const systemDarkQuery = window.matchMedia ? window.matchMedia('(prefers-color-scheme: dark)') : null;
+
 /**
- * Detecta si el usuario prefiere dark mode
- * @returns {boolean} - true si prefiere dark mode
+ * Obtiene la preferencia de tema guardada
+ * @returns {string} - 'light', 'dark' o 'auto'
+ */
+function getThemePreference() {
+    try {
+        const pref = localStorage.getItem(THEME_STORAGE_KEY);
+        return THEME_OPTIONS.includes(pref) ? pref : 'auto';
+    } catch (error) {
+        return 'auto';
+    }
+}
+
+/**
+ * Detecta si el tema efectivo es oscuro (según la preferencia o el sistema)
+ * @returns {boolean} - true si se está mostrando el modo oscuro
  */
 function prefersDarkMode() {
-    return window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
+    const pref = getThemePreference();
+    if (pref === 'auto') {
+        return Boolean(systemDarkQuery && systemDarkQuery.matches);
+    }
+    return pref === 'dark';
+}
+
+/**
+ * Aplica el tema efectivo al documento y actualiza el selector.
+ * Dispara el evento 'themechange' si el tema cambió (para redibujar gráficas).
+ */
+function applyTheme() {
+    const theme = prefersDarkMode() ? 'dark' : 'light';
+    const root = document.documentElement;
+    const changed = root.getAttribute('data-theme') !== theme;
+    root.setAttribute('data-theme', theme);
+
+    const pref = getThemePreference();
+    document.querySelectorAll('[data-theme-option]').forEach(button => {
+        const isActive = button.dataset.themeOption === pref;
+        button.classList.toggle('active', isActive);
+        button.setAttribute('aria-checked', isActive ? 'true' : 'false');
+    });
+
+    if (changed) {
+        document.dispatchEvent(new CustomEvent('themechange', { detail: { theme } }));
+    }
+}
+
+/**
+ * Guarda la preferencia de tema y la aplica
+ * @param {string} pref - 'light', 'dark' o 'auto'
+ */
+function setThemePreference(pref) {
+    if (!THEME_OPTIONS.includes(pref)) return;
+    try {
+        localStorage.setItem(THEME_STORAGE_KEY, pref);
+    } catch (error) {
+        console.error('No se pudo guardar la preferencia de tema:', error);
+    }
+    applyTheme();
+}
+
+/**
+ * Inicializa el selector de tema del sidebar
+ */
+function initThemeSwitch() {
+    document.querySelectorAll('[data-theme-option]').forEach(button => {
+        button.addEventListener('click', () => setThemePreference(button.dataset.themeOption));
+    });
+
+    // En modo auto, seguir los cambios de tema del sistema
+    if (systemDarkQuery) {
+        systemDarkQuery.addEventListener('change', () => {
+            if (getThemePreference() === 'auto') {
+                applyTheme();
+            }
+        });
+    }
+
+    // Sincronizar entre pestañas abiertas del dashboard
+    window.addEventListener('storage', (event) => {
+        if (event.key === THEME_STORAGE_KEY) {
+            applyTheme();
+        }
+    });
+
+    applyTheme();
 }
 
 /**
@@ -187,11 +275,15 @@ function setActiveNavLink() {
     });
 }
 
-// Inicializar navegación cuando el DOM esté listo
+// Inicializar navegación y tema cuando el DOM esté listo
 if (document.readyState === 'loading') {
-    document.addEventListener('DOMContentLoaded', setActiveNavLink);
+    document.addEventListener('DOMContentLoaded', () => {
+        setActiveNavLink();
+        initThemeSwitch();
+    });
 } else {
     setActiveNavLink();
+    initThemeSwitch();
 }
 
 // Exportar funciones si se usa como módulo
@@ -206,6 +298,8 @@ if (typeof module !== 'undefined' && module.exports) {
         escapeHtml,
         copyToClipboard,
         prefersDarkMode,
+        getThemePreference,
+        setThemePreference,
         smoothScrollTo,
         setActiveNavLink
     };
