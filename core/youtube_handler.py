@@ -8,7 +8,7 @@ import re
 import logging
 import asyncio
 
-from core.config import SEARCH_SUFFIX, YOUTUBE_COOKIES_BROWSER
+from core.config import SEARCH_SUFFIX, YOUTUBE_COOKIES_BROWSER, YOUTUBE_JS_RUNTIMES
 
 
 YOUTUBE_BASE_URL = 'https://www.youtube.com/'
@@ -40,11 +40,10 @@ def create_ytdl():
         "format": "bestaudio[ext=m4a]/bestaudio[ext=webm]/bestaudio/best",
         "noplaylist": True,
         "extract_flat": "in_playlist",
-        "extractor_args": {
-            "youtube": {
-                "player_client": ["ios", "android", "web"]
-            }
-        },
+        # Sin forzar player_client: los clientes ios/android ahora solo
+        # reciben SABR (sin URLs) y dejan la canción sin formatos de audio.
+        # yt-dlp elige por defecto los clientes que sí funcionan.
+        "js_runtimes": YOUTUBE_JS_RUNTIMES,
         "nocheckcertificate": True,
         "logger": YTDLLogger(),
         "progress_hooks": [],
