@@ -140,6 +140,11 @@ MAX_RECONNECT_DELAY = 60.0
 # Dejar None para desactivar (algunos videos no funcionarán)
 YOUTUBE_COOKIES_BROWSER = None
 
+# === YOUTUBE JS RUNTIME ===
+# Motor de JavaScript que usa yt-dlp para resolver los retos de YouTube
+# (necesario para obtener las URLs de audio). Requiere tener Node.js instalado.
+YOUTUBE_JS_RUNTIMES = {"node": {}}
+
 # === SLASH COMMANDS ===
 # ID del servidor para sync de desarrollo (instantáneo)
 # Cambiar a None para sync global (tarda hasta 1 hora)
