@@ -30,7 +30,9 @@ from core.config import (
     AUTOPLAY_ENABLED,
     AUTOPLAY_HISTORY_SIZE,
     SLASH_COMMANDS_GUILD_ID,
-    SEEK_STABILIZATION_DELAY
+    SEEK_STABILIZATION_DELAY,
+    MIN_PLAYBACK_SECONDS,
+    MAX_CONSECUTIVE_PLAYBACK_FAILURES
 )
 from core.formatters import format_duration, parse_time_string, safe_edit_message
 from core.playback import (
@@ -157,6 +159,7 @@ class MusicCommands(commands.Cog):
         self.autoplay_status = {}  # Estado de autoplay por servidor
         self.autoplay_history = {}  # Historial de URLs (deque) para evitar repeticiones
         self.autoplay_in_progress = {}  # Flag para evitar race conditions
+        self.playback_failures = {}  # Canciones seguidas que se cortaron al instante
 
         # Clientes externos
         self.ytdl = create_ytdl()
@@ -291,6 +294,16 @@ class MusicCommands(commands.Cog):
                 return False
         return True
 
+    async def _stop_after_failures(self, ctx, guild_id: int):
+        """Detiene la reproducción tras varias canciones fallidas seguidas"""
+        await self.disable_previous_controls(guild_id)
+        await update_presence(self.bot, False)
+        await ctx.send(
+            f"⚠️ **Se detuvo la reproducción:** {MAX_CONSECUTIVE_PLAYBACK_FAILURES} canciones "
+            f"seguidas no se pudieron reproducir. Puede ser un problema con YouTube; "
+            f"intenta de nuevo en un momento. La queue se conservó."
+        )
+
     def after_play(self, ctx):
         """Callback que se ejecuta cuando termina una canción"""
         def _after_play(error):
@@ -310,7 +323,47 @@ class MusicCommands(commands.Cog):
             is_skipto = self.skipto_in_progress.get(guild_id, False)
             is_manual_stop = self.manual_stop.get(guild_id, False)
 
-            if not error and not is_seek and not is_skipto and not is_manual_stop:
+            # Detectar canciones que se cortaron al instante (FFmpeg no pudo
+            # leer el stream). Discord las reporta como terminadas sin error.
+            is_failed_playback = False
+            if not is_seek and not is_skipto and not is_manual_stop and guild_id in self.song_data:
+                song_data = self.song_data[guild_id]
+                elapsed = time.time() - song_data.get('start_time', time.time())
+                duration = song_data.get('duration') or 0
+                if elapsed < MIN_PLAYBACK_SECONDS and duration > MIN_PLAYBACK_SECONDS:
+                    is_failed_playback = True
+                    failures = self.playback_failures.get(guild_id, 0) + 1
+                    self.playback_failures[guild_id] = failures
+                    logging.warning(
+                        f"[PLAYBACK] Falló: '{song_data.get('title')}' se cortó a los "
+                        f"{elapsed:.1f}s ({failures}/{MAX_CONSECUTIVE_PLAYBACK_FAILURES} "
+                        f"fallos seguidos)"
+                    )
+                else:
+                    self.playback_failures[guild_id] = 0
+
+            too_many_failures = (
+                self.playback_failures.get(guild_id, 0) >= MAX_CONSECUTIVE_PLAYBACK_FAILURES
+            )
+            if is_failed_playback and too_many_failures:
+                self.playback_failures[guild_id] = 0
+                logging.error(
+                    f"[PLAYBACK] Reproducción detenida en guild {guild_id}: "
+                    f"{MAX_CONSECUTIVE_PLAYBACK_FAILURES} canciones seguidas fallaron"
+                )
+                try:
+                    stop_coro = self._stop_after_failures(ctx, guild_id)
+                    asyncio.run_coroutine_threadsafe(stop_coro, self.bot.loop).result(
+                        timeout=FUTURE_RESULT_TIMEOUT
+                    )
+                except Exception as e:
+                    logging.error(f"Error deteniendo tras fallos de reproducción: {e}")
+                return
+
+            should_record = not (
+                error or is_seek or is_skipto or is_manual_stop or is_failed_playback
+            )
+            if should_record:
                 try:
                     if guild_id in self.song_data:
                         song_data = self.song_data[guild_id]

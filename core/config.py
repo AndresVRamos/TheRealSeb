@@ -43,6 +43,13 @@ NOWPLAYING_UPDATE_INTERVAL = 15
 # Delay de estabilización después de seek (segundos)
 SEEK_STABILIZATION_DELAY = 0.5
 
+# Protección contra canciones que se cortan al instante (FFmpeg falla)
+# Si una canción termina antes de estos segundos, se considera fallida
+# y no se registra en las estadísticas
+MIN_PLAYBACK_SECONDS = 3
+# Fallos seguidos permitidos antes de detener la reproducción y avisar
+MAX_CONSECUTIVE_PLAYBACK_FAILURES = 3
+
 # Longitud de la barra de progreso (cantidad de caracteres)
 PROGRESS_BAR_LENGTH = 15
 
@@ -144,6 +151,14 @@ YOUTUBE_COOKIES_BROWSER = None
 # Motor de JavaScript que usa yt-dlp para resolver los retos de YouTube
 # (necesario para obtener las URLs de audio). Requiere tener Node.js instalado.
 YOUTUBE_JS_RUNTIMES = {"node": {}}
+
+# Rutas donde buscar node.exe si no está en el PATH del proceso
+# (pasa cuando el bot se inicia con pythonw, el Programador de tareas o al
+# arrancar Windows antes de que el PATH incluya Node.js)
+YOUTUBE_NODE_FALLBACK_PATHS = [
+    r"C:\Program Files\nodejs\node.exe",
+    r"C:\Program Files (x86)\nodejs\node.exe",
+]
 
 # === SLASH COMMANDS ===
 # ID del servidor para sync de desarrollo (instantáneo)

@@ -7,12 +7,49 @@ import urllib.parse
 import re
 import logging
 import asyncio
+import os
+import shutil
 
-from core.config import SEARCH_SUFFIX, YOUTUBE_COOKIES_BROWSER, YOUTUBE_JS_RUNTIMES
+from core.config import (
+    SEARCH_SUFFIX, YOUTUBE_COOKIES_BROWSER, YOUTUBE_JS_RUNTIMES,
+    YOUTUBE_NODE_FALLBACK_PATHS,
+)
 
 
 YOUTUBE_BASE_URL = 'https://www.youtube.com/'
 YOUTUBE_RESULTS_URL = 'https://www.youtube.com/results?'
+
+_resolved_js_runtimes = None
+
+
+def get_js_runtimes():
+    """
+    Resuelve los runtimes de JS para yt-dlp.
+    Si Node.js no está en el PATH del proceso, lo busca en las rutas de
+    respaldo y le pasa la ruta explícita a yt-dlp. Sin runtime, YouTube
+    entrega URLs que FFmpeg no puede reproducir y las canciones se saltan solas.
+    """
+    global _resolved_js_runtimes
+    if _resolved_js_runtimes is not None:
+        return _resolved_js_runtimes
+
+    runtimes = {name: dict(opts) for name, opts in YOUTUBE_JS_RUNTIMES.items()}
+    if "node" in runtimes and not runtimes["node"].get("path"):
+        node_path = shutil.which("node") or next(
+            (p for p in YOUTUBE_NODE_FALLBACK_PATHS if os.path.isfile(p)), None
+        )
+        if node_path:
+            runtimes["node"]["path"] = node_path
+            logging.info(f"Runtime de JS para YouTube: Node.js en {node_path}")
+        else:
+            logging.error(
+                "No se encontró Node.js. YouTube no entregará audio reproducible "
+                "y las canciones se saltarán solas. Instala Node.js "
+                "(https://nodejs.org) y reinicia el bot."
+            )
+
+    _resolved_js_runtimes = runtimes
+    return runtimes
 
 
 class YTDLLogger:
@@ -43,7 +80,7 @@ def create_ytdl():
         # Sin forzar player_client: los clientes ios/android ahora solo
         # reciben SABR (sin URLs) y dejan la canción sin formatos de audio.
         # yt-dlp elige por defecto los clientes que sí funcionan.
-        "js_runtimes": YOUTUBE_JS_RUNTIMES,
+        "js_runtimes": get_js_runtimes(),
         "nocheckcertificate": True,
         "logger": YTDLLogger(),
         "progress_hooks": [],
@@ -354,7 +391,7 @@ async def _get_related_from_video(url: str, limit: int) -> list:
             'extract_flat': False,
             'skip_download': True,
             'logger': YTDLLogger(),
-            # Habilitar todos los JS runtimes disponibles
+            'js_runtimes': get_js_runtimes(),
             'extractor_args': {
                 'youtube': {
                     'player_client': ['web'],
