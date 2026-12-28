@@ -47,6 +47,7 @@ from core.playback import (
 from core.autoplay_handler import get_related_song
 from core.youtube_handler import (
     create_ytdl,
+    has_valid_js_runtime,
     search_youtube,
     search_youtube_multiple,
     extract_video_info,
@@ -192,7 +193,9 @@ class MusicCommands(commands.Cog):
                     await safe_edit_message(old_view.message, view=old_view)
             except Exception as e:
                 logging.debug(f"No se pudo deshabilitar controles anteriores: {e}")
-            del self.active_controls_view[guild_id]
+            # pop en lugar de del: otra tarea pudo quitar la vista durante el await
+            if self.active_controls_view.get(guild_id) is old_view:
+                self.active_controls_view.pop(guild_id, None)
 
     async def update_final_embed(self, guild_id: int):
         """Actualiza el embed con el estado final antes de cambiar de canción"""
@@ -298,10 +301,16 @@ class MusicCommands(commands.Cog):
         """Detiene la reproducción tras varias canciones fallidas seguidas"""
         await self.disable_previous_controls(guild_id)
         await update_presence(self.bot, False)
+        if has_valid_js_runtime():
+            reason = "Puede ser un problema con YouTube; intenta de nuevo en un momento."
+        else:
+            reason = (
+                "No hay un runtime de JS válido en la PC del bot: instala "
+                "**Node.js 22 o mayor** (https://nodejs.org) y reinicia el bot."
+            )
         await ctx.send(
             f"⚠️ **Se detuvo la reproducción:** {MAX_CONSECUTIVE_PLAYBACK_FAILURES} canciones "
-            f"seguidas no se pudieron reproducir. Puede ser un problema con YouTube; "
-            f"intenta de nuevo en un momento. La queue se conservó."
+            f"seguidas no se pudieron reproducir. {reason} La queue se conservó."
         )
 
     def after_play(self, ctx):

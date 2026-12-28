@@ -147,18 +147,44 @@ MAX_RECONNECT_DELAY = 60.0
 # Dejar None para desactivar (algunos videos no funcionarán)
 YOUTUBE_COOKIES_BROWSER = None
 
+# === YOUTUBE FORMATO DE AUDIO ===
+# Se prefiere el audio HLS (m3u8): las URLs directas (https) de los clientes
+# TV/visionOS a veces responden 403 a FFmpeg y la canción se corta al instante.
+# Si no hay HLS, se usa el mejor audio directo.
+YOUTUBE_AUDIO_FORMAT = (
+    "bestaudio[protocol^=m3u8]/bestaudio[ext=m4a]/bestaudio[ext=webm]/bestaudio/best"
+)
+
 # === YOUTUBE JS RUNTIME ===
 # Motor de JavaScript que usa yt-dlp para resolver los retos de YouTube
-# (necesario para obtener las URLs de audio). Requiere tener Node.js instalado.
-YOUTUBE_JS_RUNTIMES = {"node": {}}
+# (necesario para obtener las URLs de audio). Requiere Node.js o Deno instalado.
+# Se usa el primero que se encuentre con una versión soportada.
+YOUTUBE_JS_RUNTIMES = {"node": {}, "deno": {}}
 
-# Rutas donde buscar node.exe si no está en el PATH del proceso
+# Versión mínima que acepta yt-dlp para cada runtime. Con una versión menor
+# yt-dlp ignora el runtime y las canciones se cortan al instante.
+YOUTUBE_JS_RUNTIME_MIN_VERSIONS = {
+    "node": (22, 0, 0),
+    "deno": (2, 3, 0),
+}
+
+# Rutas donde buscar cada runtime si no está en el PATH del proceso
 # (pasa cuando el bot se inicia con pythonw, el Programador de tareas o al
 # arrancar Windows antes de que el PATH incluya Node.js)
-YOUTUBE_NODE_FALLBACK_PATHS = [
-    r"C:\Program Files\nodejs\node.exe",
-    r"C:\Program Files (x86)\nodejs\node.exe",
-]
+YOUTUBE_JS_RUNTIME_FALLBACK_PATHS = {
+    "node": [
+        r"C:\Program Files\nodejs\node.exe",
+        r"C:\Program Files (x86)\nodejs\node.exe",
+        r"%LOCALAPPDATA%\Programs\nodejs\node.exe",
+        r"%NVM_SYMLINK%\node.exe",
+        r"%USERPROFILE%\scoop\apps\nodejs\current\node.exe",
+    ],
+    "deno": [
+        r"%USERPROFILE%\.deno\bin\deno.exe",
+        r"%LOCALAPPDATA%\Microsoft\WinGet\Links\deno.exe",
+        r"%USERPROFILE%\scoop\shims\deno.exe",
+    ],
+}
 
 # === SLASH COMMANDS ===
 # ID del servidor para sync de desarrollo (instantáneo)

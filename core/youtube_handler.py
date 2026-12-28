@@ -9,10 +9,11 @@ import logging
 import asyncio
 import os
 import shutil
+import subprocess
 
 from core.config import (
-    SEARCH_SUFFIX, YOUTUBE_COOKIES_BROWSER, YOUTUBE_JS_RUNTIMES,
-    YOUTUBE_NODE_FALLBACK_PATHS,
+    SEARCH_SUFFIX, YOUTUBE_COOKIES_BROWSER, YOUTUBE_AUDIO_FORMAT, YOUTUBE_JS_RUNTIMES,
+    YOUTUBE_JS_RUNTIME_MIN_VERSIONS, YOUTUBE_JS_RUNTIME_FALLBACK_PATHS,
 )
 
 
@@ -22,34 +23,83 @@ YOUTUBE_RESULTS_URL = 'https://www.youtube.com/results?'
 _resolved_js_runtimes = None
 
 
+def _get_runtime_version(path: str):
+    """Ejecuta '<runtime> --version' y regresa la versión como tupla, o None"""
+    try:
+        result = subprocess.run(
+            [path, "--version"], capture_output=True, text=True, timeout=10,
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+        )
+    except (OSError, subprocess.SubprocessError):
+        return None
+    match = re.search(r"(\d+)\.(\d+)\.(\d+)", result.stdout or "")
+    return tuple(int(n) for n in match.groups()) if match else None
+
+
+def _find_runtime_paths(name: str, configured_path: str = None):
+    """Rutas candidatas de un runtime: la configurada, la del PATH y las de respaldo"""
+    candidates = [configured_path, shutil.which(name)]
+    candidates += [
+        os.path.expandvars(p) for p in YOUTUBE_JS_RUNTIME_FALLBACK_PATHS.get(name, [])
+    ]
+    seen = set()
+    for path in candidates:
+        if path and os.path.isfile(path) and path.lower() not in seen:
+            seen.add(path.lower())
+            yield path
+
+
+def _format_version(version) -> str:
+    return ".".join(str(n) for n in version)
+
+
 def get_js_runtimes():
     """
     Resuelve los runtimes de JS para yt-dlp.
-    Si Node.js no está en el PATH del proceso, lo busca en las rutas de
-    respaldo y le pasa la ruta explícita a yt-dlp. Sin runtime, YouTube
-    entrega URLs que FFmpeg no puede reproducir y las canciones se saltan solas.
+    Busca cada runtime (PATH y rutas de respaldo), revisa que su versión sea
+    la mínima que acepta yt-dlp y le pasa la ruta explícita. Sin un runtime
+    válido, YouTube entrega URLs que FFmpeg no puede reproducir y las
+    canciones se cortan al instante.
     """
     global _resolved_js_runtimes
     if _resolved_js_runtimes is not None:
         return _resolved_js_runtimes
 
-    runtimes = {name: dict(opts) for name, opts in YOUTUBE_JS_RUNTIMES.items()}
-    if "node" in runtimes and not runtimes["node"].get("path"):
-        node_path = shutil.which("node") or next(
-            (p for p in YOUTUBE_NODE_FALLBACK_PATHS if os.path.isfile(p)), None
-        )
-        if node_path:
-            runtimes["node"]["path"] = node_path
-            logging.info(f"Runtime de JS para YouTube: Node.js en {node_path}")
-        else:
-            logging.error(
-                "No se encontró Node.js. YouTube no entregará audio reproducible "
-                "y las canciones se saltarán solas. Instala Node.js "
-                "(https://nodejs.org) y reinicia el bot."
+    runtimes = {}
+    problems = []
+    for name, opts in YOUTUBE_JS_RUNTIMES.items():
+        min_version = YOUTUBE_JS_RUNTIME_MIN_VERSIONS.get(name, (0, 0, 0))
+        for path in _find_runtime_paths(name, opts.get("path")):
+            version = _get_runtime_version(path)
+            if version and version >= min_version:
+                runtimes[name] = {**opts, "path": path}
+                logging.info(
+                    f"Runtime de JS para YouTube: {name} v{_format_version(version)} en {path}"
+                )
+                break
+            found = f"v{_format_version(version)}" if version else "versión desconocida"
+            problems.append(
+                f"{name} en {path} es {found} (se requiere v{_format_version(min_version)} o mayor)"
             )
 
-    _resolved_js_runtimes = runtimes
-    return runtimes
+    if runtimes:
+        # Solo se guarda en caché si hay un runtime válido; si no, se vuelve
+        # a buscar en la siguiente canción (por si se instaló sin reiniciar)
+        _resolved_js_runtimes = runtimes
+        return runtimes
+
+    detail = "; ".join(problems) if problems else "no se encontró Node.js ni Deno"
+    logging.error(
+        f"Sin runtime de JS válido para YouTube ({detail}). Las canciones se "
+        f"cortarán al instante. Instala Node.js 22 o mayor (https://nodejs.org) "
+        f"y reinicia el bot."
+    )
+    return {name: dict(opts) for name, opts in YOUTUBE_JS_RUNTIMES.items()}
+
+
+def has_valid_js_runtime() -> bool:
+    """True si se encontró un runtime de JS con versión soportada"""
+    return bool(_resolved_js_runtimes)
 
 
 class YTDLLogger:
@@ -74,7 +124,7 @@ class YTDLLogger:
 def create_ytdl():
     """Crear instancia de yt-dlp con configuración óptima"""
     yt_dl_options = {
-        "format": "bestaudio[ext=m4a]/bestaudio[ext=webm]/bestaudio/best",
+        "format": YOUTUBE_AUDIO_FORMAT,
         "noplaylist": True,
         "extract_flat": "in_playlist",
         # Sin forzar player_client: los clientes ios/android ahora solo
